@@ -12,11 +12,15 @@ import {
   punchZones,
   wfhRequests,
 } from '../../db/schema/index.js';
+import { CAPPED_LEAVE_TYPES } from '../../shared/constants/constants.js';
 import {
   insertNotifications,
   type NotificationEvent,
   type NotificationOptions,
 } from '../notifications/index.js';
+
+/** Leave types whose balance a revoked single-day leave gives back. */
+const REFUNDABLE_LEAVE_TYPES = new Set<string>([...CAPPED_LEAVE_TYPES, 'casual']);
 
 /** Who performed the mutation — for the audit row (§10). */
 export interface ActorContext {
@@ -576,7 +580,10 @@ export const createAttendanceRepository = (db: DbClient) => ({
             decidedAt: new Date(),
           })
           .where(eq(leaveRequests.id, leave.id));
-        if (['casual', 'sick', 'earned'].includes(leave.type)) {
+        // Every type that consumed balance when raised gets it back (30 Nov
+        // re-test, N6: vacation/family, menstrual and compassionate were
+        // missed). `casual` stays for historical rows.
+        if (REFUNDABLE_LEAVE_TYPES.has(leave.type)) {
           const refunded = await tx.query<{ id: string }>(
             `UPDATE org.leave_balances
                 SET used = used - $1
