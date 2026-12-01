@@ -67,6 +67,10 @@ export const updateStockItemSchema = z
   })
   .partial()
   .strict()
+  // An empty patch would reach the database as an UPDATE with no columns (500).
+  .refine((v) => Object.keys(v).length > 0, {
+    message: 'Nothing to change — give at least one field',
+  })
   .openapi('UpdateStockItem');
 
 /**

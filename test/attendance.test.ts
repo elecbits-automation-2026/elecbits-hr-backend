@@ -147,6 +147,58 @@ describe('HR marking and views', () => {
     );
   });
 
+  it('N6: marking a day refunds a revoked vacation/family leave too', async () => {
+    const day = weekday(addDays(today(), -12));
+    const year = Number(day.slice(0, 4));
+    const arjun = t.ids['arjun.eng'];
+    // An approved single-day vacation/family leave in the past, with its day
+    // already taken from the balance (the API can't backdate this type).
+    await t.sql(`DELETE FROM org.attendance WHERE employee_id = $1 AND date = $2`, [
+      arjun,
+      day,
+    ]);
+    await t.sql(
+      `INSERT INTO org.leave_balances (employee_id, type, year, allocated, used)
+       VALUES ($1, 'vacation_family', $2, 3, 1)
+       ON CONFLICT (employee_id, type, year) DO UPDATE SET used = org.leave_balances.used + 1`,
+      [arjun, year],
+    );
+    const [leave] = await t.sql<{ id: string }>(
+      `INSERT INTO org.leave_requests
+         (employee_id, type, start_date, end_date, day_part, days, status, rm_required, hr_required)
+       VALUES ($1, 'vacation_family', $2, $2, 'full', 1, 'approved', false, false)
+       RETURNING id`,
+      [arjun, day],
+    );
+    const usedOf = async () =>
+      Number(
+        (
+          await t.sql<{ used: string }>(
+            `SELECT used FROM org.leave_balances
+              WHERE employee_id = $1 AND type = 'vacation_family' AND year = $2`,
+            [arjun, year],
+          )
+        )[0]!.used,
+      );
+    const before = await usedOf();
+
+    const r = await t.call('meera.hrbp', 'POST', '/attendance/hr-mark', {
+      employeeId: arjun,
+      date: day,
+      checkInAt: `${day}T04:00:00Z`,
+      checkOutAt: `${day}T12:30:00Z`,
+      reason: 'Came in for the client visit after all',
+    });
+    assert.ok(r.status === 200 || r.status === 201, JSON.stringify(r.body));
+
+    const [revoked] = await t.sql<{ status: string }>(
+      'SELECT status FROM org.leave_requests WHERE id = $1',
+      [leave!.id],
+    );
+    assert.equal(revoked!.status, 'cancelled');
+    assert.equal(await usedOf(), before - 1, 'the vacation/family day is given back');
+  });
+
   it('manager sees the team; an employee cannot see the org', async () => {
     const m = monthOf(today());
     assert.equal(

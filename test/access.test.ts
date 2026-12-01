@@ -257,3 +257,34 @@ describe('probes (M11)', () => {
     assert.equal(ready.db, true);
   });
 });
+
+describe('malformed input answers 400, never 500 (30 Nov re-test)', () => {
+  it('N1: hiring routes refuse a non-uuid id with 400', async () => {
+    const paths: Array<[string, string]> = [
+      ['GET', '/hiring/candidates/abc'],
+      ['GET', "/hiring/applications/1' OR '1'='1/documents"],
+      ['PATCH', '/hiring/requisitions/abc'],
+      ['POST', '/hiring/requisitions/abc/submit'],
+      ['POST', '/hiring/positions/abc/jd/submit'],
+      ['POST', '/hiring/applications/abc/offer'],
+    ];
+    for (const who of ['admin', 'asha.eng']) {
+      for (const [method, path] of paths) {
+        const r = await t.call(who, method, path, method === 'GET' ? undefined : {});
+        assert.equal(r.status, 400, `${who} ${method} ${path} -> ${r.status}`);
+      }
+    }
+    // Still signed-in only: no token is a 401, not a 400.
+    assert.equal((await t.call(null, 'GET', '/hiring/candidates/abc')).status, 401);
+  });
+
+  it('N2: an empty stock-item update is a 400, not a crash', async () => {
+    const r = await t.call(
+      'admin',
+      'PATCH',
+      '/stock/items/9b1f3c1e-1111-4222-8333-444455556666',
+      {},
+    );
+    assert.equal(r.status, 400, JSON.stringify(r.body));
+  });
+});

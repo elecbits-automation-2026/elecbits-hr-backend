@@ -1,7 +1,9 @@
 import { raw, Router } from 'express';
+import createError from 'http-errors';
 import { authenticate } from '../../middleware/authenticate.js';
 import { requireAccess } from '../../middleware/authorize.js';
 import { validateBody } from '../../middleware/validateBody.js';
+import { isUuid } from '../../shared/helpers/helpers.js';
 import { candidatesController } from './candidates.controller.js';
 import {
   addApplicationSchema,
@@ -85,6 +87,15 @@ import {
 export const hiringRoutes = Router();
 
 hiringRoutes.use(authenticate);
+
+// Every :id / :docId here is a uuid. Refuse a malformed one with 400 up front,
+// before any lookup — otherwise Postgres rejects it and the caller sees a 500
+// (30 Nov re-test, N1). Runs after authenticate, so anonymous callers still 401.
+for (const name of ['id', 'docId']) {
+  hiringRoutes.param(name, (_req, _res, next, value: string) => {
+    next(isUuid(value) ? undefined : createError(400, 'Invalid id'));
+  });
+}
 
 hiringRoutes.get('/me', hiringController.me);
 hiringRoutes.get('/plan', hiringController.plan);
